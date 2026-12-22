@@ -69,6 +69,11 @@ fastlane/test_output
 #macOS files
 .DS_Store
 
+# Build artifacts & coverage
+/DockAnchor.app/
+/DockAnchor.zip
+*.profraw
+
 #cursor
 .cursor/
 

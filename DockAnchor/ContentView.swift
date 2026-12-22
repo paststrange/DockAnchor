@@ -6,18 +6,17 @@
 //
 
 import SwiftUI
-import CoreData
 
 private func getAppVersion() -> String {
     if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
         return version
     }
-    return "1.3"
+    return "2.1.0"
 }
 
 // MARK: - Display Arrangement View
 struct DisplayArrangementView: View {
-    let displays: [DockMonitor.DisplayInfo]
+    let displays: [DisplayInfo]
     @Binding var selectedDisplayUUID: String
     var maxHeight: CGFloat = 120
 
@@ -28,16 +27,26 @@ struct DisplayArrangementView: View {
             ZStack(alignment: .topLeading) {
                 ForEach(displays) { display in
                     let frame = layout.scaledFrames[display.id] ?? .zero
+                    let isSelected = DisplayFingerprint.matches(display.uuid, selectedDisplayUUID)
 
-                    DisplayRectangleView(
-                        display: display,
-                        isSelected: display.uuid == selectedDisplayUUID,
-                        size: CGSize(width: frame.width, height: frame.height)
-                    )
-                    .offset(x: frame.minX, y: frame.minY)
-                    .onTapGesture {
+                    Button {
                         selectedDisplayUUID = display.uuid
+                    } label: {
+                        DisplayRectangleView(
+                            display: display,
+                            isSelected: isSelected,
+                            size: CGSize(width: frame.width, height: frame.height)
+                        )
                     }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityLabel(
+                        display.isPrimary && !display.name.localizedCaseInsensitiveContains("primary")
+                            ? "\(display.name), Primary"
+                            : display.name
+                    )
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .offset(x: frame.minX, y: frame.minY)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
@@ -50,7 +59,6 @@ struct DisplayArrangementView: View {
             return DisplayLayout(scaledFrames: [:], scale: 1.0)
         }
 
-        // Calculate bounding box of all displays
         let minX = displays.map { $0.frame.minX }.min() ?? 0
         let minY = displays.map { $0.frame.minY }.min() ?? 0
         let maxX = displays.map { $0.frame.maxX }.max() ?? 0
@@ -63,7 +71,6 @@ struct DisplayArrangementView: View {
             return DisplayLayout(scaledFrames: [:], scale: 1.0)
         }
 
-        // Calculate scale to fit in container with padding
         let padding: CGFloat = 10
         let availableWidth = containerSize.width - padding * 2
         let availableHeight = containerSize.height - padding * 2
@@ -72,7 +79,6 @@ struct DisplayArrangementView: View {
         let scaleY = availableHeight / totalHeight
         let scale = min(scaleX, scaleY)
 
-        // Calculate scaled frames centered in container
         let scaledTotalWidth = totalWidth * scale
         let scaledTotalHeight = totalHeight * scale
         let offsetX = (containerSize.width - scaledTotalWidth) / 2
@@ -100,13 +106,12 @@ struct DisplayArrangementView: View {
 
 struct DisplayRectangleView: View {
     @Environment(\.colorScheme) var colorScheme
-    let display: DockMonitor.DisplayInfo
+    let display: DisplayInfo
     let isSelected: Bool
     let size: CGSize
 
     var body: some View {
         ZStack {
-            // Display rectangle with glass material
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isSelected ? Color.accentColor.opacity(0.15) : .clear)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -114,7 +119,6 @@ struct DisplayRectangleView: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .stroke(isSelected ? Color.accentColor : (colorScheme == .dark ? Color.white.opacity(0.5) : Color.primary.opacity(0.2)), lineWidth: isSelected ? 2 : 1)
 
-            // Display name
             VStack(spacing: 1) {
                 Text(displayLabel)
                     .font(.system(size: fontSize))
@@ -124,29 +128,27 @@ struct DisplayRectangleView: View {
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
 
-                if display.isPrimary {
+                if display.isPrimary && size.height >= 28 {
                     Text("(Primary)")
                         .font(.system(size: max(fontSize - 2, 7)))
                         .foregroundColor(colorScheme == .dark ? .white.opacity(0.7) : .secondary)
                 }
             }
-            .padding(4)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
     }
 
     private var displayLabel: String {
-        // Shorten the display name for the visual
-        let name = display.name
+        display.name
             .replacingOccurrences(of: " (Primary)", with: "")
             .replacingOccurrences(of: "Built-in ", with: "")
             .replacingOccurrences(of: " Display", with: "")
-        return name
     }
 
     private var fontSize: CGFloat {
-        // Adjust font size based on rectangle size
         let minDimension = min(size.width, size.height)
         if minDimension < 40 {
             return 8
@@ -160,16 +162,18 @@ struct DisplayRectangleView: View {
 
 // MARK: - Card Style Modifier
 struct CardStyle: ViewModifier {
+    var padding: CGFloat = 16
+
     func body(content: Content) -> some View {
         content
-            .padding()
+            .padding(padding)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
 extension View {
-    func cardStyle() -> some View {
-        modifier(CardStyle())
+    func cardStyle(padding: CGFloat = 16) -> some View {
+        modifier(CardStyle(padding: padding))
     }
 }
 
@@ -337,13 +341,11 @@ struct EditProfileSheet: View {
 }
 
 struct ContentView: View {
-    @Environment(\.managedObjectContext) private var viewContext
     @EnvironmentObject var dockMonitor: DockMonitor
     @EnvironmentObject var appSettings: AppSettings
     @State private var showingSettings = false
     @State private var showingNewProfile = false
     @State private var editingProfile: DockProfile?
-    @State private var newProfileName = ""
     @State private var showingPermissionHelp = false
 
     private var statusColor: Color {
@@ -357,7 +359,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
             // Header
             VStack(spacing: 8) {
                 Image(systemName: "dock.rectangle")
@@ -372,36 +374,43 @@ struct ContentView: View {
             }
             .padding(.top)
             Divider()
-            
+
             // Status Section
-            VStack(spacing: 12) {
-                HStack {
-                    // Check if we just blocked a dock movement attempt
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
                     if dockMonitor.statusMessage.contains("Blocked") {
                         Image(systemName: "hand.raised.fill")
                             .foregroundColor(.red)
                             .font(.system(size: 14))
+                            .padding(.top, 2)
                     } else {
                         Circle()
                             .fill(dockMonitor.isActive ? Color.green : Color.red)
                             .frame(width: 12, height: 12)
+                            .padding(.top, 4)
                     }
 
                     Text(dockMonitor.statusMessage)
                         .font(.headline)
                         .foregroundColor(statusColor)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
 
                 if dockMonitor.needsPermissionReset || dockMonitor.statusMessage.lowercased().contains("permission") {
-                    HStack {
+                    HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
-                        Text("Accessibility permission required")
+                        Text(
+                            dockMonitor.needsPermissionReset
+                                ? "Remove and re-add DockAnchor, then retry"
+                                : "Enable in \(DockMonitor.systemSettingsAppName) → Privacy & Security"
+                        )
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        Spacer()
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
                         Button("Help") {
                             showingPermissionHelp = true
                         }
@@ -442,7 +451,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                
+
                 Button(action: {
                     showingSettings = true
                 }) {
@@ -459,15 +468,14 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
             }
-            
+
             Divider()
-            
+
             // Display Information & Selection
             VStack(alignment: .leading, spacing: 12) {
                 Text("Anchor Display")
                     .font(.headline)
 
-                // Visual Display Arrangement
                 DisplayArrangementView(
                     displays: dockMonitor.availableDisplays,
                     selectedDisplayUUID: $appSettings.selectedDisplayUUID,
@@ -475,7 +483,6 @@ struct ContentView: View {
                 )
                 .padding(.vertical, 4)
 
-                // Selected display info
                 HStack {
                     Image(systemName: "lock.fill")
                         .foregroundColor(.accentColor)
@@ -553,32 +560,16 @@ struct ContentView: View {
                 .preferredColorScheme(appSettings.appTheme.colorScheme)
         }
         .onAppear {
-            // Check permissions on startup and show help if not granted
             let hasPermissions = dockMonitor.requestAccessibilityPermissions()
             if !hasPermissions {
-                // Small delay to let the UI appear first
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     showingPermissionHelp = true
                 }
-                // Don't perform any operations that require accessibility permissions
                 return
             }
-            // Update available displays
             dockMonitor.updateAvailableDisplays()
-            // Set the anchor display from settings (using UUID for stable identification)
-            dockMonitor.changeAnchorDisplay(toUUID: appSettings.selectedDisplayUUID)
-        }
-        .onChange(of: appSettings.selectedDisplayUUID) { oldValue, newValue in
-            dockMonitor.changeAnchorDisplay(toUUID: newValue)
-            // Auto-move dock to the newly selected display if enabled
-            if appSettings.autoRelocateDock && oldValue != newValue {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    dockMonitor.relocateDockToAnchoredDisplay()
-                }
-            }
         }
     }
-    
 }
 
 struct SettingsView: View {
@@ -608,7 +599,7 @@ struct SettingsView: View {
 
             // Content
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     // Startup & Background
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Startup & Background")
@@ -622,7 +613,7 @@ struct SettingsView: View {
                             .toggleStyle(.switch)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle()
+                    .cardStyle(padding: 12)
 
                     // Dock Behavior
                     VStack(alignment: .leading, spacing: 4) {
@@ -641,6 +632,7 @@ struct SettingsView: View {
                                     Text(display.rawValue).tag(display)
                                 }
                             }
+                            .labelsHidden()
                             .pickerStyle(.menu)
                             .frame(width: 150)
                         }
@@ -649,7 +641,7 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle()
+                    .cardStyle(padding: 12)
 
                     // Cursor Position
                     VStack(alignment: .leading, spacing: 4) {
@@ -657,14 +649,17 @@ struct SettingsView: View {
                             .font(.subheadline)
                             .fontWeight(.semibold)
                         HStack {
-                            Picker("Position", selection: $appSettings.cursorPosition) {
+                            Text("Position")
+                                .font(.callout)
+                            Spacer()
+                            Picker("", selection: $appSettings.cursorPosition) {
                                 ForEach(CursorXPosition.allCases, id: \.self) { position in
                                     Text(position.rawValue).tag(position)
                                 }
                             }
+                            .labelsHidden()
                             .pickerStyle(.segmented)
-                            .frame(width: 220)
-                            Spacer()
+                            .frame(width: 210)
                         }
                         if appSettings.cursorPosition != .center {
                             HStack {
@@ -684,7 +679,7 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle()
+                    .cardStyle(padding: 12)
 
                     // Interface
                     VStack(alignment: .leading, spacing: 4) {
@@ -706,12 +701,13 @@ struct SettingsView: View {
                                     Text(theme.rawValue).tag(theme)
                                 }
                             }
+                            .labelsHidden()
                             .pickerStyle(.segmented)
-                            .frame(width: 180)
+                            .frame(width: 210)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle()
+                    .cardStyle(padding: 12)
 
                     // Display Arrangement
                     VStack(alignment: .leading, spacing: 4) {
@@ -721,17 +717,17 @@ struct SettingsView: View {
                         DisplayArrangementView(
                             displays: dockMonitor.availableDisplays,
                             selectedDisplayUUID: $appSettings.selectedDisplayUUID,
-                            maxHeight: 60
+                            maxHeight: 92
                         )
                         Text("\(dockMonitor.availableDisplays.count) display(s) detected")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle()
+                    .cardStyle(padding: 12)
                 }
                 .padding(.horizontal)
-                .padding(.top, 12)
+                .padding(.vertical, 10)
             }
 
             Spacer()
@@ -739,14 +735,11 @@ struct SettingsView: View {
             // Footer
             VStack(spacing: 4) {
                 Button(action: {
-                    if let url = URL(string: "https://buymeacoffee.com/bwya77") {
+                    if let url = URL(string: UpdateChecker.repositoryURLString) {
                         NSWorkspace.shared.open(url)
                     }
                 }) {
-                    HStack(spacing: 4) {
-                        Text("☕")
-                        Text("Buy Me a Coffee")
-                    }
+                    Text("GitHub & Issues")
                 }
                 .buttonStyle(.link)
 
@@ -769,12 +762,13 @@ struct PermissionHelpSheet: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
-        VStack(spacing: 20) {
-            HStack {
-                Text("Accessibility Permission")
+        VStack(spacing: 16) {
+            HStack(alignment: .top) {
+                Text("\(DockMonitor.accessibilityPaneName) Permission")
                     .font(.title2)
                     .fontWeight(.bold)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
                 Button("Done") {
                     dismiss()
                 }
@@ -783,9 +777,21 @@ struct PermissionHelpSheet: View {
             .padding(.horizontal)
             .padding(.top, 16)
 
-            VStack(alignment: .leading, spacing: 16) {
-                Text("DockAnchor requires Accessibility permission to monitor mouse movement and keep your dock anchored.")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("DockAnchor needs \(DockMonitor.accessibilityPaneName) permission in \(DockMonitor.systemSettingsAppName) to monitor mouse movement and keep your dock anchored.")
                     .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if dockMonitor.needsPermissionReset {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("Your existing permission entry may be stale after an update or re-signing. Remove DockAnchor with the - button, then re-add it with +.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
 
                 Divider()
 
@@ -793,9 +799,12 @@ struct PermissionHelpSheet: View {
                     .font(.headline)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Click \"Open Accessibility Settings\" below", systemImage: "1.circle.fill")
-                    Label("Find DockAnchor in the list", systemImage: "2.circle.fill")
-                    Label("Toggle it ON", systemImage: "3.circle.fill")
+                    Label("Click \"Open \(DockMonitor.systemSettingsAppName)\" below", systemImage: "1.circle.fill")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label("Open Privacy & Security → \(DockMonitor.accessibilityPaneName)", systemImage: "2.circle.fill")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label("Find DockAnchor and toggle it ON", systemImage: "3.circle.fill")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.body)
 
@@ -806,42 +815,42 @@ struct PermissionHelpSheet: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Remove DockAnchor from the list (- button)", systemImage: "1.circle")
+                        .fixedSize(horizontal: false, vertical: true)
                     Label("Re-add it (+ button)", systemImage: "2.circle")
+                        .fixedSize(horizontal: false, vertical: true)
                     Label("Toggle it ON", systemImage: "3.circle")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.body)
                 .foregroundColor(.secondary)
-
-                Spacer()
 
                 Button(action: {
                     dockMonitor.openAccessibilityPreferences()
                 }) {
                     HStack {
                         Image(systemName: "gearshape.fill")
-                        Text("Open Accessibility Settings")
+                        Text("Open \(DockMonitor.systemSettingsAppName)")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.blue)
+                    .background(Color.accentColor)
                     .foregroundColor(.white)
                     .cornerRadius(8)
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 4)
             }
             .padding(.horizontal)
             .padding(.bottom, 16)
         }
-        .frame(width: 380, height: 420)
+        .frame(width: 440)
         .background(.background)
     }
 }
 
 #Preview {
     ContentView()
-        .environment(\.managedObjectContext, PersistenceController.preview.container.viewContext)
-        .environmentObject(AppSettings())
-        .environmentObject(DockMonitor())
-        .environmentObject(UpdateChecker())
+        .environmentObject(AppSettings.shared)
+        .environmentObject(DockMonitor.shared)
+        .environmentObject(UpdateChecker.shared)
 }
-
