@@ -9,7 +9,7 @@ import Foundation
 import SwiftUI
 import ServiceManagement
 
-enum AppTheme: String, CaseIterable {
+enum AppTheme: String, CaseIterable, Sendable {
     case system = "System"
     case light = "Light"
     case dark = "Dark"
@@ -23,13 +23,41 @@ enum AppTheme: String, CaseIterable {
     }
 }
 
-enum DefaultAnchorDisplay: String, CaseIterable {
+enum DefaultAnchorDisplay: String, CaseIterable, Sendable {
     case builtIn = "Built-in Display"
     case main = "Main Display"
 }
 
+enum CursorXPosition: String, CaseIterable, Sendable {
+    case left = "Left"
+    case center = "Center"
+    case right = "Right"
+}
+
+// MARK: - Display Fingerprint Matching
+enum DisplayFingerprint {
+    /// Extracts the base UUID portion from a fingerprint (removes -SN or -V suffixes)
+    static func extractBaseUUID(from fingerprint: String) -> String {
+        if let snRange = fingerprint.range(of: "-SN") {
+            return String(fingerprint[..<snRange.lowerBound])
+        }
+        if let vRange = fingerprint.range(of: "-V") {
+            return String(fingerprint[..<vRange.lowerBound])
+        }
+        return fingerprint
+    }
+
+    /// Matches display fingerprints exactly first, then by base UUID for migration compatibility
+    static func matches(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs {
+            return true
+        }
+        return extractBaseUUID(from: lhs) == extractBaseUUID(from: rhs)
+    }
+}
+
 // MARK: - Profile Model
-struct DockProfile: Identifiable, Codable, Equatable {
+struct DockProfile: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var anchorDisplayUUID: String
@@ -55,35 +83,33 @@ struct DockProfile: Identifiable, Codable, Equatable {
     }
 }
 
-enum CursorXPosition: String, CaseIterable {
-    case left = "Left"
-    case center = "Center"
-    case right = "Right"
-}
-
-class AppSettings: ObservableObject {
+@MainActor
+final class AppSettings: ObservableObject {
     static let shared = AppSettings()
+
+    private var isSyncingLoginItem = false
 
     @Published var startAtLogin: Bool {
         didSet {
+            guard !isSyncingLoginItem else { return }
             UserDefaults.standard.set(startAtLogin, forKey: "startAtLogin")
             updateLoginItem()
         }
     }
-    
+
     @Published var runInBackground: Bool {
         didSet {
             UserDefaults.standard.set(runInBackground, forKey: "runInBackground")
         }
     }
-    
+
     @Published var showStatusIcon: Bool {
         didSet {
             UserDefaults.standard.set(showStatusIcon, forKey: "showStatusIcon")
             NotificationCenter.default.post(name: .statusIconVisibilityChanged, object: showStatusIcon)
         }
     }
-    
+
     @Published var hideFromDock: Bool {
         didSet {
             UserDefaults.standard.set(hideFromDock, forKey: "hideFromDock")
@@ -151,6 +177,7 @@ class AppSettings: ObservableObject {
     /// Hardware UUID of the selected anchor display (stable across reboots/cable swaps)
     @Published var selectedDisplayUUID: String {
         didSet {
+            guard oldValue != selectedDisplayUUID else { return }
             UserDefaults.standard.set(selectedDisplayUUID, forKey: "selectedDisplayUUID")
             NotificationCenter.default.post(name: .anchorDisplayChanged, object: selectedDisplayUUID)
         }
@@ -168,29 +195,47 @@ class AppSettings: ObservableObject {
             }
         }
     }
-    
+
+    nonisolated static let legacyMigrationKey = "didMigrateLegacyPreferencesV21"
+    nonisolated static let migratableLegacyKeys: [String] = [
+        "runInBackground",
+        "showStatusIcon",
+        "hideFromDock",
+        "autoRelocateDock",
+        "defaultAnchorDisplay",
+        "appTheme",
+        "cursorPosition",
+        "cursorOffset",
+        "dockProfiles",
+        "activeProfileID",
+        "selectedDisplayUUID",
+        "selectedDisplayID"
+    ]
+
     init() {
+        Self.migrateLegacyPreferencesIfNeeded(into: .standard)
+
         // Check actual login item status from system
         let actualLoginStatus = SMAppService.mainApp.status == .enabled
         self.startAtLogin = actualLoginStatus
-        
+
         self.runInBackground = UserDefaults.standard.object(forKey: "runInBackground") as? Bool ?? true
         self.showStatusIcon = UserDefaults.standard.object(forKey: "showStatusIcon") as? Bool ?? true
         self.hideFromDock = UserDefaults.standard.object(forKey: "hideFromDock") as? Bool ?? false
         self.autoRelocateDock = UserDefaults.standard.object(forKey: "autoRelocateDock") as? Bool ?? true
 
         // Get saved default anchor display or default to main display
-        let savedDefaultAnchor = UserDefaults.standard.string(forKey: "defaultAnchorDisplay") ?? "Main Display"
+        let savedDefaultAnchor = UserDefaults.standard.string(forKey: "defaultAnchorDisplay") ?? DefaultAnchorDisplay.main.rawValue
         self.defaultAnchorDisplay = DefaultAnchorDisplay(rawValue: savedDefaultAnchor) ?? .main
 
         // Get saved theme or default to system
-        let savedTheme = UserDefaults.standard.string(forKey: "appTheme") ?? "System"
+        let savedTheme = UserDefaults.standard.string(forKey: "appTheme") ?? AppTheme.system.rawValue
         self.appTheme = AppTheme(rawValue: savedTheme) ?? .system
 
         // Get saved cursor position or default to center
-        let savedPosition = UserDefaults.standard.string(forKey: "cursorPosition") ?? "Center"
+        let savedPosition = UserDefaults.standard.string(forKey: "cursorPosition") ?? CursorXPosition.center.rawValue
         self.cursorPosition = CursorXPosition(rawValue: savedPosition) ?? .center
-        
+
         // Get saved cursor offset or default to 50 pixels
         self.cursorOffset = UserDefaults.standard.object(forKey: "cursorOffset") as? Double ?? 50.0
 
@@ -222,11 +267,11 @@ class AppSettings: ObservableObject {
             // Default to main display UUID
             self.selectedDisplayUUID = Self.getMainDisplayUUID()
         }
-        
+
         // Sync UserDefaults with actual system state
         UserDefaults.standard.set(actualLoginStatus, forKey: "startAtLogin")
     }
-    
+
     private func updateLoginItem() {
         do {
             if startAtLogin {
@@ -236,7 +281,47 @@ class AppSettings: ObservableObject {
             }
         } catch {
             print("Failed to update login item: \(error)")
+            let actualStatus = SMAppService.mainApp.status == .enabled
+            if startAtLogin != actualStatus {
+                isSyncingLoginItem = true
+                startAtLogin = actualStatus
+                isSyncingLoginItem = false
+                UserDefaults.standard.set(actualStatus, forKey: "startAtLogin")
+            }
         }
+    }
+
+    /// Merges allowlisted legacy preference dictionaries into `defaults` without overwriting existing keys.
+    nonisolated static func mergeLegacyPreferences(from sources: [[String: Any]], into defaults: UserDefaults) {
+        for key in migratableLegacyKeys {
+            guard defaults.object(forKey: key) == nil else { continue }
+            for source in sources {
+                if let value = source[key] {
+                    defaults.set(value, forKey: key)
+                    break
+                }
+            }
+        }
+    }
+
+    private static func migrateLegacyPreferencesIfNeeded(into defaults: UserDefaults) {
+        guard !defaults.bool(forKey: legacyMigrationKey) else { return }
+        defer { defaults.set(true, forKey: legacyMigrationKey) }
+
+        // Only read the legacy non-sandboxed Preferences plist.
+        // Reading the old sandbox container (`~/Library/Containers/bwyatt.DockAnchor/...`)
+        // is blocked by macOS App Data Protection for a different bundle ID / unsandboxed app.
+        let legacyURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/bwyatt.DockAnchor.plist")
+
+        guard FileManager.default.isReadableFile(atPath: legacyURL.path),
+              let data = try? Data(contentsOf: legacyURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = plist as? [String: Any] else {
+            return
+        }
+
+        mergeLegacyPreferences(from: [dict], into: defaults)
     }
 
     /// Gets the hardware UUID for the main display
@@ -276,13 +361,12 @@ class AppSettings: ObservableObject {
     /// Switches to a profile, updating the anchor display
     func switchToProfile(_ profile: DockProfile) {
         activeProfileID = profile.id
+        let previousUUID = selectedDisplayUUID
         selectedDisplayUUID = profile.anchorDisplayUUID
 
-        // Trigger dock relocation if enabled
-        if autoRelocateDock {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                DockMonitor.shared.relocateDockToAnchoredDisplay()
-            }
+        // Ensure dock relocation triggers even if selectedDisplayUUID already matched
+        if autoRelocateDock && previousUUID == selectedDisplayUUID {
+            DockMonitor.shared.scheduleRelocation(after: 0.1)
         }
     }
 
@@ -306,27 +390,11 @@ class AppSettings: ObservableObject {
             return exactMatch
         }
 
-        // Try flexible matching - extract base UUID (before -SN or -V suffix)
-        let baseUUID = extractBaseUUID(from: uuid)
-
+        // Fallback to base UUID matching
         return profiles.first { profile in
             guard profile.autoActivate else { return false }
-            let profileBaseUUID = extractBaseUUID(from: profile.anchorDisplayUUID)
-            return profileBaseUUID == baseUUID
+            return DisplayFingerprint.matches(profile.anchorDisplayUUID, uuid)
         }
-    }
-
-    /// Extracts the base UUID portion from a fingerprint (removes -SN or -V suffixes)
-    private func extractBaseUUID(from fingerprint: String) -> String {
-        // Check for -SN suffix (serial number)
-        if let snRange = fingerprint.range(of: "-SN") {
-            return String(fingerprint[..<snRange.lowerBound])
-        }
-        // Check for -V suffix (vendor/model)
-        if let vRange = fingerprint.range(of: "-V") {
-            return String(fingerprint[..<vRange.lowerBound])
-        }
-        return fingerprint
     }
 
     // MARK: - Profile Persistence
@@ -360,4 +428,4 @@ extension Notification.Name {
     static let showMainWindowRequested = Notification.Name("showMainWindowRequested")
     static let displaysDidChange = Notification.Name("displaysDidChange")
     static let defaultAnchorDisplayChanged = Notification.Name("defaultAnchorDisplayChanged")
-} 
+}

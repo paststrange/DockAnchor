@@ -1,8 +1,10 @@
 # DockAnchor
 
-![Github All Releases](https://img.shields.io/github/downloads/bwya77/dockanchor/total.svg)
+![Github All Releases](https://img.shields.io/github/downloads/paststrange/DockAnchor/total.svg)
 
 A macOS app that prevents the dock from moving between displays in multi-monitor setups.
+
+> Community-maintained fork of the archived [bwya77/DockAnchor](https://github.com/bwya77/DockAnchor), updated for Apple Silicon (`arm64`) and macOS 27 / Swift 6.
 
   <table>
     <tr>
@@ -15,26 +17,7 @@ A macOS app that prevents the dock from moving between displays in multi-monitor
 
 ### Install from Releases
 
- 👉 [**Download Apple Signed App**](https://github.com/bwya77/DockAnchor/releases/latest)
-
-### Install via Homebrew
-
-1. Tap the repository:
-
-```bash
-brew tap bwya77/tap
-```
-2. Install DockAnchor:
-
-```bash
-brew install --cask dockanchor
-```
-
-3. (Optional) To upgrade later:
-
-```bash
-brew upgrade --cask dockanchor
-```
+ 👉 [**Download Latest Apple Silicon Release**](https://github.com/paststrange/DockAnchor/releases/latest)
 
 ## Problem
 
@@ -96,13 +79,12 @@ DockAnchor requires accessibility permissions to function properly. This allows 
 - Provide seamless dock movement prevention
 
 **To grant permissions:**
-1. When first launched, DockAnchor will prompt for accessibility access
-2. Go to **System Preferences → Security & Privacy → Privacy → Accessibility**
-3. Click the lock icon to make changes
-4. Add DockAnchor to the list and check the box
-5. Restart DockAnchor if needed
+1. When first launched, DockAnchor will prompt you to open System Settings
+2. Go to **System Settings → Privacy & Security → System & App Protection Override** (macOS 27.3+; system alerts may also refer to **Device Control and Data Access**) or **Accessibility** (macOS 15–26)
+3. Add or find DockAnchor in the list and toggle it on
+4. If permission stops working after an update or re-signing, remove DockAnchor (`-`), re-add it (`+`), and toggle it on
 
-**Note:** Without accessibility permissions, DockAnchor cannot prevent dock movement between displays.
+**Note:** Without this permission, DockAnchor cannot prevent dock movement between displays. Upgrading from legacy sandboxed `bwyatt.DockAnchor` releases (v2.0.x) uses a new bundle identifier (`io.github.paststrange.DockAnchor`) and disables App Sandbox, so you will need to grant permission again and reconfigure profiles/settings.
 
 ## Usage
 
@@ -113,10 +95,9 @@ DockAnchor requires accessibility permissions to function properly. This allows 
 4. The dock will now be anchored to your selected display
 
 ### Menu Bar Icon
-- Shows protection status (green = active, red = inactive)
-- Right-click for quick access to controls
-- Left-click to open the main window
-- Displays current anchor display and protection status
+- Click the menu bar icon for quick access to protection controls, display selection, profiles, and **Show DockAnchor**
+- Displays current anchor display and protection status inside the menu
+- If you use a menu bar manager (such as Thaw, Bartender, or Ice), check its collapsed section if the icon is hidden
 
 ### Settings
 
@@ -152,20 +133,19 @@ This approach is superior to dock-killing scripts because:
 ## Technical Details
 
 ### System Requirements
-- macOS 10.15 (Catalina) or later
-- **Accessibility permissions (required)**
+- Apple Silicon Mac (`arm64`)
+- macOS 15.4 or later
+- **System & App Protection Override (macOS 27.3+, TCC alerts may say Device Control and Data Access) / Accessibility (macOS 15–26) permission (required)**
 - Multiple displays (for the feature to be useful)
 
 ### Permissions Required
-- **Accessibility**: Required to monitor mouse events and control system behavior
-- **Apple Events**: Used to force dock positioning when needed
+- **System & App Protection Override / Accessibility**: Required to monitor mouse events, detect the Dock's current display, and prevent unwanted movement between displays
 
 ### Architecture
-- **SwiftUI**: Modern declarative UI framework
-- **Core Data**: Settings and preferences storage
-- **Accessibility APIs**: System-level event monitoring
-- **Menu Bar Integration**: Background operation support
-- **Display Detection**: System profiler integration for display names
+- **SwiftUI & AppKit**: Native UI, window management, and menu bar integration
+- **UserDefaults**: Settings and profile persistence
+- **CoreGraphics & Accessibility APIs**: System-level event monitoring and Dock location detection
+- **NSScreen**: Display detection and friendly localized names
 
 ## Privacy & Security
 
@@ -180,7 +160,7 @@ DockAnchor:
 
 ### Building from Source
 ```bash
-git clone https://github.com/yourusername/DockAnchor.git
+git clone https://github.com/paststrange/DockAnchor.git
 cd DockAnchor
 open DockAnchor.xcodeproj
 ```
@@ -195,23 +175,13 @@ open DockAnchor.xcodeproj
 
 ## License
 
-MIT License - see LICENSE file for details.
+MIT License - see LICENSE file for details. Originally created by [Bradley Wyatt](https://github.com/bwya77); maintained for modern macOS / Apple Silicon by [paststrange](https://github.com/paststrange/DockAnchor).
 
 ## Support
 
 For issues, feature requests, or questions:
-- Open an issue on GitHub
+- Open an issue on [GitHub](https://github.com/paststrange/DockAnchor/issues)
 - Provide system information (macOS version, monitor setup)
-- **Include accessibility permission status**
+- **Include permission status**
 - Include steps to reproduce any problems
 - Check the troubleshooting section above first
-
-
-If you find my work helpful, please consider:
-
-<a href="https://www.buymeacoffee.com/bwya77" style="margin-right: 10px;">
-    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" />
-</a>
-<a href="https://github.com/sponsors/bwya77">
-    <img src="https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=#EA4AAA" />
-</a>

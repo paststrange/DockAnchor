@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-and-release:
     name: Build & Release
-    runs-on: macos-15
+    runs-on: xcode-27
 
     env:
       KEYCHAIN_PASSWORD: ${{ github.run_id }}
@@ -20,8 +20,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+      - name: Show Toolchain Version
+        run: |
+          sw_vers
+          xcodebuild -version
 
       - name: Extract version from tag
         id: version
@@ -79,6 +81,7 @@ jobs:
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           APP_PATH="${{ steps.app.outputs.APP_PATH }}"
 
           # Create zip for notarization
@@ -92,14 +95,16 @@ jobs:
             --wait 2>&1) || true
           echo "$SUBMISSION_OUTPUT"
 
-          # Extract submission ID and check status
-          SUBMISSION_ID=$(echo "$SUBMISSION_OUTPUT" | grep "id:" | head -1 | awk '{print $2}')
-          if echo "$SUBMISSION_OUTPUT" | grep -q "status: Invalid"; then
-            echo "Notarization failed. Fetching log..."
-            xcrun notarytool log "$SUBMISSION_ID" \
-              --apple-id "$APPLE_ID" \
-              --password "$APPLE_ID_PASSWORD" \
-              --team-id "$APPLE_TEAM_ID"
+          # Extract submission ID and verify status is Accepted
+          SUBMISSION_ID=$(echo "$SUBMISSION_OUTPUT" | awk '/  id:/ {print $2; exit}')
+          if ! echo "$SUBMISSION_OUTPUT" | grep -q "status: Accepted"; then
+            echo "Notarization did not succeed."
+            if [ -n "$SUBMISSION_ID" ]; then
+              xcrun notarytool log "$SUBMISSION_ID" \
+                --apple-id "$APPLE_ID" \
+                --password "$APPLE_ID_PASSWORD" \
+                --team-id "$APPLE_TEAM_ID" || true
+            fi
             exit 1
           fi
 

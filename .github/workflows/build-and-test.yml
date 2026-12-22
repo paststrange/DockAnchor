@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,34 +14,36 @@ concurrency:
 jobs:
   build-and-test:
     name: Build & Test
-    runs-on: macos-15
+    runs-on: xcode-27
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+      - name: Show Toolchain Version
+        run: |
+          sw_vers
+          xcodebuild -version
 
       - name: Build
         run: |
           xcodebuild build \
             -project DockAnchor.xcodeproj \
             -scheme DockAnchor \
-            -destination 'platform=macOS' \
+            -destination 'platform=macOS,arch=arm64' \
             -configuration Debug \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            | xcpretty --color
+            SWIFT_STRICT_CONCURRENCY=complete
 
-      - name: Run Tests
+      - name: Run Unit Tests
         run: |
           xcodebuild test \
             -project DockAnchor.xcodeproj \
             -scheme DockAnchor \
-            -destination 'platform=macOS' \
+            -destination 'platform=macOS,arch=arm64' \
             -configuration Debug \
+            -only-testing:DockAnchorTests \
             -enableCodeCoverage YES \
             CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=NO \
-            | xcpretty --color
+            CODE_SIGNING_REQUIRED=NO
