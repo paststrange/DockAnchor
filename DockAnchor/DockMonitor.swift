@@ -746,6 +746,25 @@ final class DockMonitor: NSObject, ObservableObject {
                 self?.handleScreenUnlock()
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshPermissionStatusOnActivation()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func refreshPermissionStatusOnActivation() {
+        guard !isMonitoring else { return }
+        if AXIsProcessTrusted() {
+            needsPermissionReset = false
+            if statusMessage.lowercased().contains("permission") {
+                statusMessage = "Dock Anchor Ready"
+            }
+        } else if statusMessage == "Dock Anchor Ready" {
+            statusMessage = "\(Self.accessibilityPaneName) permission required"
+        }
     }
 
     private func syncTapConfiguration() {

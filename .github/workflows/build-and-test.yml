@@ -2,9 +2,10 @@ name: Build and Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, bwya77/add-ci-cd-workflows]
   pull_request:
-    branches: [main]
+    branches: [main, bwya77/add-ci-cd-workflows]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
