@@ -2,9 +2,9 @@ name: Build and Test
 
 on:
   push:
-    branches: [main, bwya77/add-ci-cd-workflows]
+    branches: [main]
   pull_request:
-    branches: [main, bwya77/add-ci-cd-workflows]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

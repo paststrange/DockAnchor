@@ -4,6 +4,8 @@
 
 A macOS app that prevents the dock from moving between displays in multi-monitor setups.
 
+> Community-maintained fork of the archived [bwya77/DockAnchor](https://github.com/bwya77/DockAnchor), updated for Apple Silicon (`arm64`) and macOS 27 / Swift 6.
+
   <table>
     <tr>
       <td><img src="images/main_ui.png" alt="DockAnchor Main UI" width="400" /></td>
